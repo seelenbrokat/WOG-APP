@@ -30,6 +30,15 @@ const PALLET_LABEL: Record<WarehousePalletType, string> = {
   CUSTOM: 'Individuell / EWP',
 };
 
+/** Unterstützte Währungen für Lagerpreise / Abrechnung */
+export const WAREHOUSE_CURRENCIES = ['EUR', 'CHF'] as const;
+export type WarehouseCurrency = (typeof WAREHOUSE_CURRENCIES)[number];
+
+export function normalizeWarehouseCurrency(raw?: string | null): WarehouseCurrency {
+  const c = String(raw || 'EUR').trim().toUpperCase();
+  return c === 'CHF' ? 'CHF' : 'EUR';
+}
+
 export type EnsureRackLayoutOpts = {
   aisles?: number;
   levels?: number;
@@ -1006,6 +1015,7 @@ export class WarehouseStorageService {
       inboundFee: number;
       outboundFee: number;
       storageFeePerSlot: number;
+      currency?: string;
     },
   ) {
     this.assertStaff(user);
@@ -1013,6 +1023,8 @@ export class WarehouseStorageService {
       where: { id: data.customerId, organizationId: user.organizationId },
     });
     if (!customer) throw new BadRequestException('Kunde nicht gefunden');
+
+    const currency = normalizeWarehouseCurrency(data.currency);
 
     return this.prisma.warehousePriceRate.upsert({
       where: {
@@ -1028,11 +1040,13 @@ export class WarehouseStorageService {
         inboundFee: Number(data.inboundFee) || 0,
         outboundFee: Number(data.outboundFee) || 0,
         storageFeePerSlot: Number(data.storageFeePerSlot) || 0,
+        currency,
       },
       update: {
         inboundFee: Number(data.inboundFee) || 0,
         outboundFee: Number(data.outboundFee) || 0,
         storageFeePerSlot: Number(data.storageFeePerSlot) || 0,
+        currency,
         active: true,
       },
     });
@@ -1162,10 +1176,14 @@ export class WarehouseStorageService {
         continue;
       }
 
+      const custRates = rates.filter((r) => r.customerId === c.id);
+      const currency = normalizeWarehouseCurrency(custRates[0]?.currency);
+
       reports.push({
         customer: c,
         year,
         month,
+        currency,
         inbound: {
           count: inbound.length,
           amount: Math.round(inboundAmount * 100) / 100,
@@ -1183,17 +1201,37 @@ export class WarehouseStorageService {
       });
     }
 
+    const currencies = [...new Set(reports.map((r) => r.currency))] as WarehouseCurrency[];
+    const totalsByCurrency: Record<
+      string,
+      { inbound: number; outbound: number; storage: number; grand: number }
+    > = {};
+    for (const cur of currencies.length ? currencies : (['EUR'] as WarehouseCurrency[])) {
+      const rows = reports.filter((r) => r.currency === cur);
+      totalsByCurrency[cur] = {
+        inbound: rows.reduce((s, r) => s + r.inbound.amount, 0),
+        outbound: rows.reduce((s, r) => s + r.outbound.amount, 0),
+        storage: rows.reduce((s, r) => s + r.storage.amount, 0),
+        grand: rows.reduce((s, r) => s + r.total, 0),
+      };
+    }
+
+    const primaryCurrency = currencies[0] || 'EUR';
+    const primaryTotals = totalsByCurrency[primaryCurrency] || {
+      inbound: 0,
+      outbound: 0,
+      storage: 0,
+      grand: 0,
+    };
+
     return {
       year,
       month,
-      currency: 'EUR',
+      currency: primaryCurrency,
+      currencies: currencies.length ? currencies : (['EUR'] as WarehouseCurrency[]),
+      totalsByCurrency,
       customers: reports,
-      totals: {
-        inbound: reports.reduce((s, r) => s + r.inbound.amount, 0),
-        outbound: reports.reduce((s, r) => s + r.outbound.amount, 0),
-        storage: reports.reduce((s, r) => s + r.storage.amount, 0),
-        grand: reports.reduce((s, r) => s + r.total, 0),
-      },
+      totals: primaryTotals,
     };
   }
 
@@ -1203,6 +1241,11 @@ export class WarehouseStorageService {
         code: t,
         label: PALLET_LABEL[t],
         defaultSlotUnits: DEFAULT_SLOT_UNITS[t],
+      })),
+      currencies: WAREHOUSE_CURRENCIES.map((code) => ({
+        code,
+        label: code === 'CHF' ? 'Franken (CHF)' : 'Euro (EUR)',
+        symbol: code === 'CHF' ? 'CHF' : '€',
       })),
       locationKinds: Object.values(WarehouseLocationKind),
       defaultLayout: {

@@ -4,13 +4,18 @@ import { useEffect, useState } from 'react';
 import { AppShell } from '@/components/AppShell';
 import { api, getUser } from '@/lib/api';
 
+type Totals = { inbound: number; outbound: number; storage: number; grand: number };
+
 type Billing = {
   year: number;
   month: number;
   currency: string;
-  totals: { inbound: number; outbound: number; storage: number; grand: number };
+  currencies?: string[];
+  totals: Totals;
+  totalsByCurrency?: Record<string, Totals>;
   customers: Array<{
     customer: { id: string; name: string; customerNumber: string };
+    currency?: string;
     inbound: { count: number; amount: number };
     outbound: { count: number; amount: number };
     storage: {
@@ -23,6 +28,10 @@ type Billing = {
     total: number;
   }>;
 };
+
+function moneySuffix(currency?: string): string {
+  return currency === 'CHF' ? 'CHF' : '€';
+}
 
 export default function LagerAbrechnungPage() {
   const user = getUser();
@@ -43,6 +52,10 @@ export default function LagerAbrechnungPage() {
     load().catch((e) => setError(e.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const totalsEntries = data
+    ? Object.entries(data.totalsByCurrency || { [data.currency]: data.totals })
+    : [];
 
   return (
     <AppShell title="Lager-Abrechnung" eyebrow="Lagerverwaltung">
@@ -77,56 +90,74 @@ export default function LagerAbrechnungPage() {
 
       {data && (
         <>
-          <div className="panel" style={{ marginBottom: '1rem' }}>
-            <strong>
-              Summe {data.month}/{data.year}
-            </strong>
-            <p style={{ margin: '0.4rem 0 0' }}>
-              Einlagerung {data.totals.inbound.toFixed(2)} € · Auslagerung{' '}
-              {data.totals.outbound.toFixed(2)} € · Lagerung {data.totals.storage.toFixed(2)} € ·{' '}
-              <strong>Gesamt {data.totals.grand.toFixed(2)} €</strong>
-            </p>
-          </div>
-
-          {data.customers.map((row) => (
-            <div key={row.customer.id} className="panel" style={{ marginBottom: '0.75rem' }}>
-              {!isCustomer && (
+          {totalsEntries.map(([cur, totals]) => {
+            const suf = moneySuffix(cur);
+            return (
+              <div key={cur} className="panel" style={{ marginBottom: '1rem' }}>
                 <strong>
-                  {row.customer.name} ({row.customer.customerNumber})
+                  Summe {data.month}/{data.year}
+                  {totalsEntries.length > 1 ? ` · ${cur}` : ''}
                 </strong>
-              )}
-              {isCustomer && <strong>Ihre Lagerkosten</strong>}
-              <p className="muted" style={{ margin: '0.35rem 0' }}>
-                Ein: {row.inbound.count} / {row.inbound.amount.toFixed(2)} € · Aus:{' '}
-                {row.outbound.count} / {row.outbound.amount.toFixed(2)} € · Lager:{' '}
-                {row.storage.amount.toFixed(2)} € · <strong>{row.total.toFixed(2)} €</strong>
-              </p>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Typ</th>
-                    <th>Höchststand (Slots)</th>
-                    <th>Tag</th>
-                    <th>€/Slot</th>
-                    <th>Betrag</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {Object.entries(row.storage.byPalletType)
-                    .filter(([, v]) => v.peakSlots > 0 || v.amount > 0)
-                    .map(([t, v]) => (
-                      <tr key={t}>
-                        <td>{t}</td>
-                        <td>{v.peakSlots}</td>
-                        <td>{v.peakDay}</td>
-                        <td>{v.fee.toFixed(2)}</td>
-                        <td>{v.amount.toFixed(2)}</td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          ))}
+                <p style={{ margin: '0.4rem 0 0' }}>
+                  Einlagerung {totals.inbound.toFixed(2)} {suf} · Auslagerung{' '}
+                  {totals.outbound.toFixed(2)} {suf} · Lagerung {totals.storage.toFixed(2)} {suf} ·{' '}
+                  <strong>
+                    Gesamt {totals.grand.toFixed(2)} {suf}
+                  </strong>
+                </p>
+              </div>
+            );
+          })}
+
+          {data.customers.map((row) => {
+            const cur = row.currency || data.currency;
+            const suf = moneySuffix(cur);
+            return (
+              <div key={row.customer.id} className="panel" style={{ marginBottom: '0.75rem' }}>
+                {!isCustomer && (
+                  <strong>
+                    {row.customer.name} ({row.customer.customerNumber})
+                    {cur === 'CHF' ? ' · CHF' : ''}
+                  </strong>
+                )}
+                {isCustomer && <strong>Ihre Lagerkosten</strong>}
+                <p className="muted" style={{ margin: '0.35rem 0' }}>
+                  Ein: {row.inbound.count} / {row.inbound.amount.toFixed(2)} {suf} · Aus:{' '}
+                  {row.outbound.count} / {row.outbound.amount.toFixed(2)} {suf} · Lager:{' '}
+                  {row.storage.amount.toFixed(2)} {suf} ·{' '}
+                  <strong>
+                    {row.total.toFixed(2)} {suf}
+                  </strong>
+                </p>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Typ</th>
+                      <th>Höchststand (Slots)</th>
+                      <th>Tag</th>
+                      <th>{suf}/Slot</th>
+                      <th>Betrag</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(row.storage.byPalletType)
+                      .filter(([, v]) => v.peakSlots > 0 || v.amount > 0)
+                      .map(([t, v]) => (
+                        <tr key={t}>
+                          <td>{t}</td>
+                          <td>{v.peakSlots}</td>
+                          <td>{v.peakDay}</td>
+                          <td>{v.fee.toFixed(2)}</td>
+                          <td>
+                            {v.amount.toFixed(2)} {suf}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
           {!data.customers.length && <p className="muted">Keine Bewegungen/Bestand in diesem Monat.</p>}
         </>
       )}
