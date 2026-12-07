@@ -11,17 +11,28 @@ type Rate = {
   inboundFee: number;
   outboundFee: number;
   storageFeePerSlot: number;
+  currency: string;
   customer: Customer;
 };
-type Meta = { palletTypes: Array<{ code: string; label: string }> };
+type Meta = {
+  palletTypes: Array<{ code: string; label: string }>;
+  currencies?: Array<{ code: string; label: string; symbol: string }>;
+};
 
 const empty = {
   customerId: '',
   palletType: 'EURO',
+  currency: 'EUR',
   inboundFee: '0',
   outboundFee: '0',
   storageFeePerSlot: '0',
 };
+
+function currencySymbol(code: string, meta: Meta | null): string {
+  const fromMeta = meta?.currencies?.find((c) => c.code === code)?.symbol;
+  if (fromMeta) return fromMeta;
+  return code === 'CHF' ? 'CHF' : '€';
+}
 
 export default function LagerPreisePage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -44,6 +55,7 @@ export default function LagerPreisePage() {
       ...f,
       customerId: f.customerId || c[0]?.id || '',
       palletType: f.palletType || m.palletTypes[0]?.code || 'EURO',
+      currency: f.currency || m.currencies?.[0]?.code || 'EUR',
     }));
   }
 
@@ -61,6 +73,7 @@ export default function LagerPreisePage() {
         body: JSON.stringify({
           customerId: form.customerId,
           palletType: form.palletType,
+          currency: form.currency,
           inboundFee: Number(form.inboundFee) || 0,
           outboundFee: Number(form.outboundFee) || 0,
           storageFeePerSlot: Number(form.storageFeePerSlot) || 0,
@@ -77,16 +90,20 @@ export default function LagerPreisePage() {
     setForm({
       customerId: r.customer.id,
       palletType: r.palletType,
+      currency: r.currency || 'EUR',
       inboundFee: String(r.inboundFee),
       outboundFee: String(r.outboundFee),
       storageFeePerSlot: String(r.storageFeePerSlot),
     });
   }
 
+  const sym = currencySymbol(form.currency, meta);
+
   return (
     <AppShell title="Lagerpreise" eyebrow="Lagerverwaltung">
       <p className="muted" style={{ marginTop: 0 }}>
-        Je Kunde und Palettentyp: Einlagerung, Auslagerung, Lagerung (€/Stellplatz am Monatshöchststand).
+        Je Kunde und Palettentyp: Einlagerung, Auslagerung, Lagerung (pro Stellplatz am
+        Monatshöchststand) in Euro oder Franken.
       </p>
       {error ? <p className="error">{error}</p> : null}
       {message ? <p className="ok">{message}</p> : null}
@@ -114,9 +131,25 @@ export default function LagerPreisePage() {
             </option>
           ))}
         </select>
+        <label className="field">
+          Währung
+          <select
+            value={form.currency}
+            onChange={(e) => setForm({ ...form, currency: e.target.value })}
+          >
+            {(meta?.currencies || [
+              { code: 'EUR', label: 'Euro (EUR)' },
+              { code: 'CHF', label: 'Franken (CHF)' },
+            ]).map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap' }}>
           <label className="field" style={{ flex: 1 }}>
-            Einlagerung €
+            Einlagerung {sym}
             <input
               type="number"
               step="0.01"
@@ -126,7 +159,7 @@ export default function LagerPreisePage() {
             />
           </label>
           <label className="field" style={{ flex: 1 }}>
-            Auslagerung €
+            Auslagerung {sym}
             <input
               type="number"
               step="0.01"
@@ -136,7 +169,7 @@ export default function LagerPreisePage() {
             />
           </label>
           <label className="field" style={{ flex: 1 }}>
-            Lager / Stellplatz €
+            Lager / Stellplatz {sym}
             <input
               type="number"
               step="0.01"
@@ -157,6 +190,7 @@ export default function LagerPreisePage() {
             <tr>
               <th>Kunde</th>
               <th>Typ</th>
+              <th>Währung</th>
               <th>Ein</th>
               <th>Aus</th>
               <th>Lager/Slot</th>
@@ -168,6 +202,7 @@ export default function LagerPreisePage() {
               <tr key={r.id}>
                 <td>{r.customer.name}</td>
                 <td>{r.palletType}</td>
+                <td>{r.currency || 'EUR'}</td>
                 <td>{r.inboundFee.toFixed(2)}</td>
                 <td>{r.outboundFee.toFixed(2)}</td>
                 <td>{r.storageFeePerSlot.toFixed(2)}</td>
@@ -180,7 +215,7 @@ export default function LagerPreisePage() {
             ))}
             {!rates.length && (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   Noch keine Preise.
                 </td>
               </tr>

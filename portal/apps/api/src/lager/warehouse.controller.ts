@@ -9,10 +9,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { UserRole, WarehouseLocationKind, WarehousePalletType } from '@prisma/client';
-import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsIn, IsNumber, IsOptional, IsString, Min } from 'class-validator';
 import { CurrentUser, AuthUser, Roles } from '../auth/auth.types';
 import { RolesGuard } from '../auth/roles.guard';
-import { WarehouseStorageService } from './warehouse-storage.service';
+import { WarehouseStorageService, WAREHOUSE_CURRENCIES } from './warehouse-storage.service';
 
 class InboundDto {
   @IsString()
@@ -143,6 +143,11 @@ class RateDto {
 
   @IsNumber()
   storageFeePerSlot!: number;
+
+  /** EUR oder CHF (Franken) */
+  @IsOptional()
+  @IsIn([...WAREHOUSE_CURRENCIES])
+  currency?: (typeof WAREHOUSE_CURRENCIES)[number];
 }
 
 class ArticleDto {

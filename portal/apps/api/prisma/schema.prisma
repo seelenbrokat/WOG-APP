@@ -1614,8 +1614,9 @@ model WarehousePriceRate {
   palletType            WarehousePalletType
   inboundFee            Float               @default(0)
   outboundFee           Float               @default(0)
-  /// € je Stellplatz-Einheit am Monatshöchststand
+  /// Betrag je Stellplatz-Einheit am Monatshöchststand (Währung: currency)
   storageFeePerSlot     Float               @default(0)
+  /// EUR oder CHF (Franken)
   currency              String              @default("EUR")
   active                Boolean             @default(true)
   createdAt             DateTime            @default(now())
